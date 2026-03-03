@@ -15,7 +15,8 @@ import {
     FormMessage,
 } from "@/components/ui/form"
 import { Input } from "@/components/ui/input"
-import { useState } from "react"
+import { useState, useEffect } from "react"
+import { useAuth } from "@/components/auth-provider"
 
 const bookingSchema = z.object({
     name: z.string().min(2, { message: "Name must be at least 2 characters." }),
@@ -29,6 +30,7 @@ const bookingSchema = z.object({
 
 export default function BookingPage() {
     const [isSubmitted, setIsSubmitted] = useState(false)
+    const { user } = useAuth()
 
     const form = useForm<z.infer<typeof bookingSchema>>({
         resolver: zodResolver(bookingSchema),
@@ -43,21 +45,55 @@ export default function BookingPage() {
         },
     })
 
+    useEffect(() => {
+        if (user && user.email) {
+            form.setValue('email', user.email)
+            form.setValue('name', user.email.split('@')[0])
+        }
+    }, [user, form])
+
+    const priceMap: Record<string, string> = {
+        'manicure': '$65',
+        'pedicure': '$90',
+        'acrylic': '$85',
+    }
+
     const mutation = useMutation({
         mutationFn: async (newBooking: z.infer<typeof bookingSchema>) => {
-            const response = await fetch('/api/bookings', {
+            // 1. Create Booking in Supabase
+            const bookingResponse = await fetch('/api/bookings', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(newBooking)
             });
-            if (!response.ok) {
-                throw new Error('Network response was not ok');
-            }
-            return response.json();
+            if (!bookingResponse.ok) throw new Error('Failed to create booking');
+            const { booking } = await bookingResponse.json();
+
+            // 2. Create Stripe Checkout Session
+            const checkoutResponse = await fetch('/api/create-checkout-session', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    bookingId: booking.id,
+                    serviceName: priceMap[newBooking.service] ? newBooking.service : 'Unknown Service',
+                    price: priceMap[newBooking.service] || '$0',
+                    email: newBooking.email
+                })
+            });
+
+            if (!checkoutResponse.ok) throw new Error('Failed to create checkout session');
+            const { url } = await checkoutResponse.json();
+
+            return { url };
         },
-        onSuccess: () => {
-            setIsSubmitted(true);
-            form.reset();
+        onSuccess: (data) => {
+            if (data.url) {
+                // Redirect to Stripe Hosted Checkout
+                window.location.href = data.url;
+            } else {
+                setIsSubmitted(true);
+                form.reset();
+            }
         }
     });
 

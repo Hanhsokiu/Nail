@@ -1,16 +1,60 @@
 "use client"
 
+import { zodResolver } from "@hookform/resolvers/zod"
+import { useForm } from "react-hook-form"
+import * as z from "zod"
+import { useMutation } from "@tanstack/react-query"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import {
+    Form,
+    FormControl,
+    FormField,
+    FormItem,
+    FormLabel,
+    FormMessage,
+} from "@/components/ui/form"
 import { MapPin, Phone, Mail, Clock } from 'lucide-react'
 import { useState } from "react"
 
-export default function ContactPage() {
-    const [submitted, setSubmitted] = useState(false)
+const contactSchema = z.object({
+    name: z.string().min(2, { message: "Name must be at least 2 characters." }),
+    email: z.string().email({ message: "Invalid email address." }),
+    message: z.string().min(10, { message: "Message must be at least 10 characters." }),
+})
 
-    const handleSubmit = (e: React.FormEvent) => {
-        e.preventDefault()
-        setSubmitted(true)
+export default function ContactPage() {
+    const [isSubmitted, setIsSubmitted] = useState(false)
+
+    const form = useForm<z.infer<typeof contactSchema>>({
+        resolver: zodResolver(contactSchema),
+        defaultValues: {
+            name: "",
+            email: "",
+            message: "",
+        },
+    })
+
+    const mutation = useMutation({
+        mutationFn: async (newContact: z.infer<typeof contactSchema>) => {
+            const response = await fetch('/api/contact', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(newContact)
+            });
+            if (!response.ok) {
+                throw new Error('Network response was not ok');
+            }
+            return response.json();
+        },
+        onSuccess: () => {
+            setIsSubmitted(true);
+            form.reset();
+        }
+    });
+
+    function onSubmit(values: z.infer<typeof contactSchema>) {
+        mutation.mutate(values)
     }
 
     return (
@@ -85,42 +129,71 @@ export default function ContactPage() {
                     <div className="bg-card p-8 md:p-12 rounded-2xl border border-primary/20 shadow-2xl">
                         <h2 className="font-serif text-3xl font-semibold text-foreground mb-6">Send a Message</h2>
 
-                        {submitted ? (
+                        {isSubmitted ? (
                             <div className="text-center py-12">
                                 <div className="w-16 h-16 bg-primary/20 rounded-full flex items-center justify-center mx-auto mb-4">
                                     <span className="text-3xl">✉️</span>
                                 </div>
                                 <h3 className="text-xl font-semibold text-primary mb-2">Message Sent</h3>
                                 <p className="text-muted-foreground">We will get back to you as soon as possible.</p>
-                                <Button onClick={() => setSubmitted(false)} variant="outline" className="mt-6 border-primary text-primary">
+                                <Button onClick={() => setIsSubmitted(false)} variant="outline" className="mt-6 border-primary text-primary hover:bg-primary/10">
                                     Send Another
                                 </Button>
                             </div>
                         ) : (
-                            <form onSubmit={handleSubmit} className="space-y-6">
-                                <div>
-                                    <label className="block text-sm font-medium text-foreground mb-2">Your Name</label>
-                                    <Input required placeholder="Jane Doe" className="bg-background border-primary/20" />
-                                </div>
-
-                                <div>
-                                    <label className="block text-sm font-medium text-foreground mb-2">Email Address</label>
-                                    <Input required type="email" placeholder="jane@example.com" className="bg-background border-primary/20" />
-                                </div>
-
-                                <div>
-                                    <label className="block text-sm font-medium text-foreground mb-2">Message</label>
-                                    <textarea
-                                        required
-                                        placeholder="How can we help you today?"
-                                        className="flex min-h-[150px] w-full rounded-md border border-primary/20 bg-background px-3 py-2 text-base placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50 md:text-sm"
+                            <Form {...form}>
+                                <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-6">
+                                    <FormField
+                                        control={form.control}
+                                        name="name"
+                                        render={({ field }) => (
+                                            <FormItem>
+                                                <FormLabel className="text-foreground">Your Name</FormLabel>
+                                                <FormControl>
+                                                    <Input placeholder="Jane Doe" className="bg-background border-primary/20 focus-visible:ring-primary" {...field} />
+                                                </FormControl>
+                                                <FormMessage />
+                                            </FormItem>
+                                        )}
                                     />
-                                </div>
 
-                                <Button type="submit" size="lg" className="w-full bg-primary hover:bg-primary/90 text-primary-foreground font-semibold">
-                                    Send Message
-                                </Button>
-                            </form>
+                                    <FormField
+                                        control={form.control}
+                                        name="email"
+                                        render={({ field }) => (
+                                            <FormItem>
+                                                <FormLabel className="text-foreground">Email Address</FormLabel>
+                                                <FormControl>
+                                                    <Input type="email" placeholder="jane@example.com" className="bg-background border-primary/20 focus-visible:ring-primary" {...field} />
+                                                </FormControl>
+                                                <FormMessage />
+                                            </FormItem>
+                                        )}
+                                    />
+
+                                    <FormField
+                                        control={form.control}
+                                        name="message"
+                                        render={({ field }) => (
+                                            <FormItem>
+                                                <FormLabel className="text-foreground">Message</FormLabel>
+                                                <FormControl>
+                                                    <textarea
+                                                        placeholder="How can we help you today?"
+                                                        className="flex min-h-[150px] w-full rounded-md border border-primary/20 bg-background px-3 py-2 text-base placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50 md:text-sm"
+                                                        {...field}
+                                                    />
+                                                </FormControl>
+                                                <FormMessage />
+                                            </FormItem>
+                                        )}
+                                    />
+
+                                    <Button type="submit" size="lg" disabled={mutation.isPending} className="w-full bg-primary hover:bg-primary/90 text-primary-foreground font-semibold">
+                                        {mutation.isPending ? "Sending..." : "Send Message"}
+                                    </Button>
+                                </form>
+                            </Form>
                         )}
                     </div>
                 </div>
